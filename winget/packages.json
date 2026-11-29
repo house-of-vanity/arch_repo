@@ -25,15 +25,29 @@
     "License": "License not specified",
     "ShortDescription": "Dota 2 recorder, desktop manager and external overlay.",
     "PackageUrl": "https://github.com/house-of-vanity/dk2b",
-    "InstallerType": "portable",
-    "Commands": [
-      "dk2b"
-    ],
+    "InstallerType": "inno",
     "Installers": [
       {
-        "Architecture": "x64",
-        "InstallerUrl": "https://github.com/house-of-vanity/dk2b/releases/download/{tag}/dk2b-windows-x86_64-{version}.exe"
+        "InstallerUrl": "https://github.com/house-of-vanity/dk2b/releases/download/{tag}/dk2b-setup-{version}-x86_64.exe",
+        "ProductCode": "{A8C6755D-5A84-4E86-9A72-0BB3D3C19A45}_is1",
+        "Architecture": "x64"
       }
-    ]
+    ],
+    "VersionOverrides": {
+      "v0.1.0-rc1": {
+        "Commands": [
+          "dk2b"
+        ],
+        "Scope": null,
+        "Installers": [
+          {
+            "InstallerUrl": "https://github.com/house-of-vanity/dk2b/releases/download/{tag}/dk2b-windows-x86_64-{version}.exe",
+            "Architecture": "x64"
+          }
+        ],
+        "InstallerType": "portable"
+      }
+    },
+    "Scope": "user"
   }
 }

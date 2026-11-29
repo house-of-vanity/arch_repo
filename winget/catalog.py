@@ -1,6 +1,7 @@
 """Import releases and publish a static WinGet source to OpenArtifact raw."""
 
 import hashlib
+import copy
 import json
 import os
 import re
@@ -40,6 +41,23 @@ def inventory():
     return {record["path"]: record["sha256"] for record in (records or [])}
 
 
+def version_template(template, tag):
+    """Resolve a reviewed historical template without mutating current metadata."""
+    manifest = copy.deepcopy(template)
+    overrides = manifest.pop("VersionOverrides", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("VersionOverrides must map exact release tags to metadata")
+    override = overrides.get(tag, {})
+    if not isinstance(override, dict):
+        raise ValueError("Version override must be a metadata object")
+    for key, value in override.items():
+        if value is None:
+            manifest.pop(key, None)
+        else:
+            manifest[key] = value
+    return manifest
+
+
 def prepare(work, repository, tag, verified_installers=None, restore=True):
     templates = json.loads(PACKAGES.read_text(encoding="utf-8"))
     if repository not in templates:
@@ -47,7 +65,7 @@ def prepare(work, repository, tag, verified_installers=None, restore=True):
     version = tag.removeprefix("v")
     if not re.fullmatch(r"[0-9][0-9A-Za-z._+-]{0,100}", version) or version.endswith("."):
         raise ValueError(f"Expected a version or v-prefixed version, got {tag!r}")
-    manifest = templates[repository]
+    manifest = version_template(templates[repository], tag)
     package_id = manifest["PackageIdentifier"]
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", package_id):
         raise ValueError(f"Invalid package identifier: {package_id}")

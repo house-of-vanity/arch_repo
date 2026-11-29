@@ -70,6 +70,26 @@ class Fixtures(unittest.TestCase):
 
 
 class PublisherTests(Fixtures):
+    def test_installer_transition_preserves_published_portable_release(self):
+        template = self.templates[self.repository]
+        old = publish.catalog.version_template(template, "v0.1.0-rc1")
+        new = publish.catalog.version_template(template, "v0.1.0-rc2")
+        self.assertEqual(old["InstallerType"], "portable")
+        self.assertNotIn("Scope", old)
+        self.assertEqual(new["InstallerType"], "inno")
+        self.assertEqual(new["Scope"], "user")
+        self.assertNotIn("VersionOverrides", old)
+        self.assertNotIn("VersionOverrides", new)
+        self.assertIn("VersionOverrides", template)
+        for tag, expected in (("v0.1.0-rc1", "dk2b-windows-x86_64-0.1.0-rc1.exe"),
+                              ("v0.1.0-rc2", "dk2b-setup-0.1.0-rc2-x86_64.exe")):
+            release = self.release(tag)
+            with self.mocks([release]):
+                publish.prepare(self.work / tag, self.repository, tag)
+            manifest = json.loads((self.work / tag / "manifests" / f"Hexor.Dk2b_{tag[1:]}.yaml").read_bytes())
+            self.assertTrue(manifest["Installers"][0]["InstallerUrl"].endswith(expected))
+            self.assertNotIn("VersionOverrides", manifest)
+
     def test_rc_versions_and_unsafe_tags(self):
         self.assertEqual(publish.variables("v0.1.0-rc1")["arch_version"], "0.1.0rc1")
         self.assertEqual(publish.variables("v0.1.0-rc.33")["arch_version"], "0.1.0rc.33")

@@ -84,6 +84,7 @@ def registry():
 
 def requirements(repository, tag, config, template):
     values = variables(tag)
+    template = catalog.version_template(template, tag)
     result = {}
     for item in config["pacman"]:
         name = item["asset"].format(**values)
