@@ -1,6 +1,6 @@
 # Hexor WinGet
 
-OpenArtifact serves a preindexed WinGet source at `https://repo.hexor.cy/repos/raw/hexor-winget`. The GitHub release job for Tsunagi already dispatches `new_package` here after uploading every installer. The WinGet workflow imports the release identified by that event, including prereleases with a Windows installer.
+OpenArtifact serves a preindexed WinGet source at `https://repo.hexor.cy/repos/raw/hexor-winget`. The central publisher polls registered GitHub Releases, including prereleases, and retains the legacy `new_package` notification contract. See the central publisher documentation for registration and cross-format completion receipts.
 
 ## Signing setup
 
@@ -30,16 +30,21 @@ winget upgrade --source hexor --id Hexor.Tsunagi --exact
 
 ## Publish from another CI
 
-Register the project once in `winget/packages.json` with its standard WinGet fields and one HTTPS installer URL template per architecture. Use `{tag}` for the build tag and `{version}` for the version after removing a leading `v`. The Tsunagi entry is a working example. Any CI that serves built installers at those URLs can send the same HTTP request. Give it a fine-grained GitHub token scoped to `house-of-vanity/arch_repo` with **Actions: write**. Send the event after all release assets are downloadable.
+The [central OpenArtifact publisher](../publisher/README.md) polls registered GitHub
+Releases and publishes Arch packages and WinGet installers together. Register the
+project in `publisher/projects.json` and `winget/packages.json`, with matching
+OpenArtifact RBAC. Producers need no publishing token or certificate. An optional
+pinned completion-check action verifies the public receipt for both formats.
 
-```sh
-curl --fail-with-body -X POST \
-  -H "Authorization: Bearer $DISPATCH_TOKEN" \
-  -H 'X-GitHub-Api-Version: 2026-03-10' \
-  --json '{"ref":"main","inputs":{"repository":"house-of-vanity/tsunagi","tag":"v1.0.3"}}' \
-  https://api.github.com/repos/house-of-vanity/arch_repo/actions/workflows/publish-winget.yml/dispatches
-```
+The existing `new_package` repository dispatch and exact manual `repository`/`tag`
+workflow inputs remain compatible. Dispatch is optional: scheduled polling recovers
+missed events and processes historical complete releases. The Windows job is started
+only when metadata discovery finds an unpublished complete release.
 
-The response contains a run ID and link. **Actions → Publish WinGet repository** reports publication and verifies the exact version using the Windows client. You can retry a tag there without rebuilding the installer. The catalog mirrors each installer by SHA-256, retains prior versions, and rejects different bytes under a published version. One serialized publisher uploads manifests and WinGet v2 metadata before switching the signed indexes. The OpenArtifact raw repository must allow replacing `source.msix` and `source2.msix` at their fixed URLs. [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+The catalog mirrors each installer by SHA-256, retains prior versions, and rejects
+different bytes under a published version. One serialized publisher uploads manifests
+and WinGet v2 metadata before switching the signed indexes. The OpenArtifact raw
+repository must permit replacing `source.msix` and `source2.msix` at their fixed URLs.
+Only the central repository needs its existing signing secrets and OIDC trust.
 
 The publisher uses Python's standard library, PowerShell and the Windows SDK on a GitHub-hosted Windows runner. The Microsoft index generator comes from a SHA-256-pinned build of winget-cli. [Index generator source](https://github.com/microsoft/winget-cli/blob/v1.29.240/src/WinGetSourceCreator/WinGetLocalSource.cs) · [Pinned tool release](https://github.com/pl4nty/winget-pkgs-selfhost/releases/tag/v1.29.240)

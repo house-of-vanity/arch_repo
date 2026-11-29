@@ -1,4 +1,15 @@
-# Arch Linux repository
+# Arch Linux repository and OpenArtifact publisher
+
+The [central publisher](publisher/README.md) imports registered projects' GitHub
+Releases into OpenArtifact for **Arch Linux and WinGet**. Producers publish release
+assets and need no OpenArtifact secret or cross-repository PAT. Scheduled polling
+recovers missed notifications; an optional pinned completion-check action keeps a
+producer workflow pending until both formats have been verified. Register projects
+in `publisher/projects.json` and `winget/packages.json`, plus matching server RBAC.
+
+The instructions below describe the existing **legacy Arch Pages repository**.
+Its Tsunagi updater remains unchanged; the centralized publisher writes to
+OpenArtifact instead of the Pages branch.
 
 This repository also publishes the [Hexor WinGet source](winget/README.md) to OpenArtifact.
 Windows users can [add the source with one PowerShell command](#windows-setup-with-winget).
@@ -55,7 +66,7 @@ Run `winget source list --name hexor` to confirm the source was added.
    the `actions/*` actions and the workflow's declared token permissions. The
    `repo` branch must permit pushes by this repository's workflow.
 
-No custom secret is required in `arch_repo`: its own `GITHUB_TOKEN` updates the
+For the legacy Pages updater, no custom secret is required in `arch_repo`: its own `GITHUB_TOKEN` updates the
 `repo` branch and deploys Pages with the permissions declared in the workflow.
 
 ## Publication

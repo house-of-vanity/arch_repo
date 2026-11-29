@@ -1,0 +1,42 @@
+{
+  "house-of-vanity/dk2b": {
+    "pacman_repository": "hexor-pacman",
+    "pacman": [
+      {
+        "asset": "dk2b-{arch_version}-1-x86_64.pkg.tar.zst",
+        "package": "dk2b",
+        "architecture": "x86_64"
+      }
+    ],
+    "pacman_testing_repository": "hexor-pacman-rc"
+  },
+  "house-of-vanity/tsunagi": {
+    "pacman_repository": "hexor-pacman",
+    "allowed_epochs": [
+      0,
+      1
+    ],
+    "pacman": [
+      {
+        "asset": "tsunagi-{arch_version}-1-x86_64.pkg.tar.zst",
+        "package": "tsunagi",
+        "architecture": "x86_64"
+      },
+      {
+        "asset": "tsunagi-{arch_version}-1-aarch64.pkg.tar.zst",
+        "package": "tsunagi",
+        "architecture": "aarch64"
+      },
+      {
+        "asset": "tsunagi-{arch_version}-1-armv7h.pkg.tar.zst",
+        "package": "tsunagi",
+        "architecture": "armv7h"
+      },
+      {
+        "asset": "tsunagi-gui-{arch_version}-1-x86_64.pkg.tar.zst",
+        "package": "tsunagi-gui",
+        "architecture": "x86_64"
+      }
+    ]
+  }
+}
