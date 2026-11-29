@@ -1,0 +1,37 @@
+name: Wait for OpenArtifact publication
+description: Confirm both Arch and WinGet publication from a public immutable receipt
+inputs:
+  repository:
+    description: Registered producer owner/repo
+    required: true
+  tag:
+    description: Published GitHub release tag
+    required: true
+  server:
+    description: OpenArtifact HTTPS server
+    default: https://repo.hexor.cy
+  release-id:
+    description: Expected GitHub release ID, protects against deleted and recreated tags
+    required: true
+  timeout:
+    description: Maximum wait in seconds
+    default: '1800'
+  interval:
+    description: Poll interval in seconds
+    default: '30'
+runs:
+  using: composite
+  steps:
+    - name: Wait for both package formats
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}
+        PRODUCER: ${{ inputs.repository }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        RELEASE_ID: ${{ inputs.release-id }}
+        SERVER: ${{ inputs.server }}
+        WAIT_TIMEOUT: ${{ inputs.timeout }}
+        WAIT_INTERVAL: ${{ inputs.interval }}
+      run: |
+        python "$ACTION_ROOT/../../../publisher/wait.py" --repository "$PRODUCER" --tag "$RELEASE_TAG" \
+          --release-id "$RELEASE_ID" --server "$SERVER" --timeout "$WAIT_TIMEOUT" --interval "$WAIT_INTERVAL"

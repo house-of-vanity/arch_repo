@@ -40,7 +40,7 @@ def inventory():
     return {record["path"]: record["sha256"] for record in (records or [])}
 
 
-def prepare(work, repository, tag):
+def prepare(work, repository, tag, verified_installers=None, restore=True):
     templates = json.loads(PACKAGES.read_text(encoding="utf-8"))
     if repository not in templates:
         raise ValueError(f"Unknown WinGet producer: {repository!r}")
@@ -52,8 +52,8 @@ def prepare(work, repository, tag):
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", package_id):
         raise ValueError(f"Invalid package identifier: {package_id}")
     inputs = work / "manifests"
-    inputs.mkdir(parents=True)
-    for name, checksum in inventory().items():
+    inputs.mkdir(parents=True, exist_ok=True)
+    for name, checksum in (inventory().items() if restore else []):
         if "/" in name or not name.endswith(".yaml"):
             continue
         if not re.fullmatch(r"[A-Za-z0-9._+-]+\.yaml", name):
@@ -69,7 +69,10 @@ def prepare(work, repository, tag):
         if parts.scheme != "https" or not re.fullmatch(r"[A-Za-z0-9._+-]+", filename) or filename in (".", ".."):
             raise ValueError(f"Expected an HTTPS installer URL ending in a filename: {url}")
         temp = work / "download"
-        download(url, temp)
+        if verified_installers is None:
+            download(url, temp)
+        else:
+            shutil.copyfile(verified_installers[url], temp)
         checksum = digest(temp)
         relative = Path("installers", checksum, filename)
         target = work / relative
@@ -96,10 +99,13 @@ def write_token():
                       headers={"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
     with urlopen(request, timeout=30) as response:
         jwt = json.load(response)["value"]
+    print("::add-mask::" + jwt, flush=True)
     payload = json.dumps({"policy": "github-winget-publish", "token": jwt}).encode()
     exchange = Request(SERVER + "/api/v1/auth/oidc/exchange", payload, {"Content-Type": "application/json"})
     with urlopen(exchange, timeout=30) as response:
-        return json.load(response)["access_token"]
+        token = json.load(response)["access_token"]
+    print("::add-mask::" + token, flush=True)
+    return token
 
 
 def publish(work):

@@ -1,52 +1,73 @@
-name: Publish WinGet repository
+name: Publish OpenArtifact packages
 
 on:
+  schedule:
+    - cron: '*/5 * * * *'
   repository_dispatch:
     types: [new_package]
   workflow_dispatch:
     inputs:
       repository:
-        description: Producer registered in winget/packages.json
-        default: house-of-vanity/tsunagi
-        required: true
+        description: Registered owner/repo; blank polls every project
+        required: false
       tag:
-        description: Published release tag
-        default: v1.0.3
-        required: true
+        description: Exact release tag; required with repository
+        required: false
   pull_request:
-    paths: ['winget/**', '.github/workflows/publish-winget.yml']
+    paths: ['winget/**', 'publisher/**', '.github/actions/wait-publication/**', '.github/workflows/publish-winget.yml']
 
 concurrency:
-  group: winget-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  group: openartifact-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   queue: max
 
 permissions:
   contents: read
 
 jobs:
-  catalog:
-    if: >-
-      github.event_name == 'pull_request' ||
-      (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
-      contains(fromJSON('["house-of-vanity/tsunagi", "house-of-vanity/dk2b"]'), github.event.client_payload.repository)))
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      PRODUCER: ${{ github.event.client_payload.repository || inputs.repository || (github.event_name == 'pull_request' && 'house-of-vanity/tsunagi') }}
-      RELEASE_TAG: ${{ github.event.client_payload.tag || inputs.tag || (github.event_name == 'pull_request' && 'v1.0.3') }}
+  test:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Import release and restore all earlier manifests
-        id: release
-        run: python winget/catalog.py prepare "$env:RUNNER_TEMP/winget" "$env:PRODUCER" "$env:RELEASE_TAG"
-      - name: Build both WinGet indexes
+      - name: Offline publisher and completion-check fixtures
+        run: python -m unittest discover -s publisher -p 'test_*.py' -v
+
+  discovery:
+    if: >-
+      github.server_url == 'https://github.com' &&
+      github.repository == 'house-of-vanity/arch_repo' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      pending: ${{ steps.scan.outputs.pending }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRODUCER: ${{ github.event.client_payload.repository || inputs.repository }}
+      RELEASE_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Read-only scan before reserving a Windows runner
+        id: scan
+        run: python publisher/publish.py discover --repository "$PRODUCER" --tag "$RELEASE_TAG" --batch 5
+
+  preview:
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare offline release fixture
+        run: python publisher/preview.py "$env:RUNNER_TEMP/winget"
+      - name: Build both actual WinGet indexes
         run: ./winget/build.ps1 "$env:RUNNER_TEMP/winget"
-      - name: Sign and verify preview with a disposable certificate
-        if: github.event_name == 'pull_request'
+      - name: Sign and verify with a disposable certificate
         shell: bash
         run: |
           set -euo pipefail
@@ -55,26 +76,43 @@ jobs:
           WINGET_PFX_BASE64="$(openssl base64 -A -in "$signing/hexor-winget.pfx")" \
             WINGET_PFX_PASSWORD="$(cat "$signing/pfx-password")" \
             pwsh -NoProfile -File winget/sign.ps1 "$RUNNER_TEMP/winget"
-      - name: Sign and verify release
-        if: github.event_name != 'pull_request'
+      - name: Verify fixture with the actual Windows client
+        run: ./publisher/verify.ps1 "$env:RUNNER_TEMP/winget" -Preview
+
+  catalog:
+    if: needs.discovery.outputs.pending == 'true'
+    needs: [test, discovery]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRODUCER: ${{ github.event.client_payload.repository || inputs.repository }}
+      RELEASE_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Discover pending releases and validate required assets
+        id: plan
+        run: python publisher/publish.py prepare "$env:RUNNER_TEMP/winget" --repository "$env:PRODUCER" --tag "$env:RELEASE_TAG" --batch 5
+      - name: Build both WinGet indexes preserving earlier versions
+        if: steps.plan.outputs.pending == 'true'
+        run: ./winget/build.ps1 "$env:RUNNER_TEMP/winget"
+      - name: Sign and verify source indexes
+        if: steps.plan.outputs.pending == 'true'
         run: ./winget/sign.ps1 "$env:RUNNER_TEMP/winget"
         env:
           WINGET_PFX_BASE64: ${{ secrets.WINGET_PFX_BASE64 }}
           WINGET_PFX_PASSWORD: ${{ secrets.WINGET_PFX_PASSWORD }}
-      - name: Publish installers, manifests and signed indexes
-        if: github.event_name != 'pull_request'
+      - name: Publish immutable installers, manifests and signed indexes
+        if: steps.plan.outputs.pending == 'true'
         run: python winget/catalog.py publish "$env:RUNNER_TEMP/winget"
-      - name: Verify the requested package with WinGet
-        env:
-          PACKAGE: ${{ steps.release.outputs.package }}
-          VERSION: ${{ steps.release.outputs.version }}
-          SOURCE: ${{ github.event_name != 'pull_request' && 'https://repo.hexor.cy/repos/raw/hexor-winget' || '' }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $source = $env:SOURCE
-          if (!$source) { $source = Join-Path $env:RUNNER_TEMP 'winget/cache' }
-          winget source add --name hexor --type Microsoft.PreIndexed.Package --arg $source --accept-source-agreements
-          winget show --source hexor --id $env:PACKAGE --exact --version $env:VERSION --accept-source-agreements
-          if ($env:SOURCE) {
-            winget download --source hexor --id $env:PACKAGE --exact --version $env:VERSION --skip-dependencies --accept-package-agreements --accept-source-agreements --download-directory "$env:RUNNER_TEMP/verify"
-          }
+      - name: Verify every selected package with WinGet
+        if: steps.plan.outputs.pending == 'true'
+        run: ./publisher/verify.ps1 "$env:RUNNER_TEMP/winget"
+      - name: Publish and verify pacman packages, then write completion receipts
+        if: steps.plan.outputs.pending == 'true'
+        run: python publisher/publish.py finish "$env:RUNNER_TEMP/winget"
