@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' ||
       (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
-      github.event.client_payload.repository == 'house-of-vanity/tsunagi'))
+      contains(fromJSON('["house-of-vanity/tsunagi", "house-of-vanity/dk2b"]'), github.event.client_payload.repository)))
     runs-on: windows-2025
     permissions:
       contents: read
