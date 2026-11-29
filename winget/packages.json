@@ -16,5 +16,24 @@
         "InstallerUrl": "https://github.com/house-of-vanity/tsunagi/releases/download/{tag}/tsunagi-setup-{version}-x86_64.exe"
       }
     ]
+  },
+  "house-of-vanity/dk2b": {
+    "PackageIdentifier": "Hexor.Dk2b",
+    "PackageName": "dk2b",
+    "Publisher": "Hexor",
+    "PackageLocale": "en-US",
+    "License": "License not specified",
+    "ShortDescription": "Dota 2 recorder, desktop manager and external overlay.",
+    "PackageUrl": "https://github.com/house-of-vanity/dk2b",
+    "InstallerType": "portable",
+    "Commands": [
+      "dk2b"
+    ],
+    "Installers": [
+      {
+        "Architecture": "x64",
+        "InstallerUrl": "https://github.com/house-of-vanity/dk2b/releases/download/{tag}/dk2b-windows-x86_64-{version}.exe"
+      }
+    ]
   }
 }
