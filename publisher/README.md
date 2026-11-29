@@ -127,8 +127,9 @@ credentials. Pin the action to a reviewed immutable commit from this repository:
           release-id: ${{ needs.release.outputs.release_id }}
 ```
 
-Expose the release ID from the producer with `gh release view "$TAG" --json id
---jq .id`. The action defaults to a 30-minute timeout and 30-second polling interval;
+Expose the numeric REST release ID from the producer with
+`gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id`.
+The action defaults to a 30-minute timeout and 30-second polling interval;
 `server`, `timeout` and `interval` can be overridden. It validates both format
 statuses, asset hash structure, producer, tag and release ID. Wrong, malformed,
 missing or transiently unavailable receipts are retried; timeout fails the producer
