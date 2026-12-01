@@ -36,7 +36,7 @@ class Fixtures(unittest.TestCase):
             if spec["format"] == "winget":
                 path.write_bytes(b"MZ fixture installer " + tag.encode())
             else:
-                version = publish.variables(tag)["arch_version"] + "-1"
+                version = publish.variables(tag, self.projects[repository])["arch_version"] + "-1"
                 if epoch:
                     version = f"{epoch}:{version}"
                 info = f'pkgname = {spec["package"]}\npkgver = {version}\narch = {spec["architecture"]}\n'.encode()
@@ -160,6 +160,34 @@ class PublisherTests(Fixtures):
         self.assertEqual(len(plan[0]["pacman"]), 4)
         self.assertIn("tsunagi-1:1.0.3-1-armv7h.pkg.tar.zst", [p["name"] for p in plan[0]["pacman"]])
 
+    def test_historical_tsunagi_names_prepare_all_architectures(self):
+        repository = "house-of-vanity/tsunagi"
+        for number in range(26, 39):
+            tag = f"v0.1.0-rc.{number}"
+            with self.subTest(tag=tag):
+                release = self.release(tag, repository=repository, epoch=1)
+                expected = f"tsunagi-0.1.0_rc.{number}-1-x86_64.pkg.tar.zst"
+                self.assertIn(expected, [a["name"] for a in release["assets"]])
+                with self.mocks([release]):
+                    plan = publish.prepare(self.work / tag, repository, tag)
+                self.assertEqual(len(plan), 1)
+                self.assertEqual(len(plan[0]["pacman"]), 4)
+                self.assertIn(f"tsunagi-1:0.1.0_rc.{number}-1-x86_64.pkg.tar.zst",
+                              [p["name"] for p in plan[0]["pacman"]])
+        self.assertEqual(publish.variables("v1.0.3-rc1", self.projects[repository])["arch_version"], "1.0.3rc1")
+
+    def test_excluded_history_is_not_reported_as_pending(self):
+        repository = "house-of-vanity/tsunagi"
+        for tag in self.projects[repository]["excluded_releases"]:
+            release = {"tag_name": tag, "assets": [], "draft": False}
+            with self.subTest(tag=tag), self.mocks([release]), patch("builtins.print") as log:
+                self.assertEqual(publish.discover(repository, tag), [])
+                self.assertIn("Skipped", log.call_args.args[0])
+                log.reset_mock()
+                with patch.object(publish, "releases", side_effect=lambda producer, tag=None: [release] if producer == repository else []):
+                    self.assertEqual(publish.discover(), [])
+                log.assert_not_called()
+
     def test_batch_preserves_candidates_and_is_bounded(self):
         releases = [self.release(f"v0.1.{n}", n + 1) for n in range(3)]
         with self.mocks(releases):
@@ -273,6 +301,9 @@ class PublisherTests(Fixtures):
             publish.verify_database(item, "token", timeout=2, clock=lambda: next(clock), sleep=lambda _: None)
 
     def test_database_version_order_and_newer_entries(self):
+        self.assertLess(publish.version_key("0.1.0_rc.2-1"), publish.version_key("0.1.0_rc.10-1"))
+        self.assertLess(publish.version_key("1:0.1.0_rc.38-1"), publish.version_key("1:1.0.0-1"))
+        self.assertLess(publish.version_key("0.1.0_rc.38-1"), publish.version_key("0.1.0-1"))
         self.assertLess(publish.version_key("0.1.0rc.2-1"), publish.version_key("0.1.0rc.10-1"))
         self.assertLess(publish.version_key("0.1.0rc1-1"), publish.version_key("0.1.0-1"))
         self.assertLess(publish.version_key("99.0.0-1"), publish.version_key("1:1.0.0-1"))

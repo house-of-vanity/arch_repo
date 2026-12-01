@@ -30,10 +30,13 @@ TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[A-Za-z][0-9A-Za
 MAX_ASSET = 1024 * 1024 * 1024
 
 
-def variables(tag):
+def variables(tag, config=None):
     if not TAG.fullmatch(tag):
         raise ValueError(f"Unsupported release tag: {tag!r}")
-    return {"tag": tag, "version": tag[1:], "arch_version": tag[1:].replace("-", "")}
+    arch_version = (config or {}).get("arch_version_overrides", {}).get(tag, tag[1:].replace("-", ""))
+    if not re.fullmatch(r"[0-9][0-9A-Za-z._]*", arch_version):
+        raise ValueError("Invalid registered Arch version")
+    return {"tag": tag, "version": tag[1:], "arch_version": arch_version}
 
 
 def receipt_path(repository, tag):
@@ -83,7 +86,7 @@ def registry():
 
 
 def requirements(repository, tag, config, template):
-    values = variables(tag)
+    values = variables(tag, config)
     template = catalog.version_template(template, tag)
     result = {}
     for item in config["pacman"]:
@@ -200,7 +203,7 @@ def validate_pkginfo(fields, spec, config, tag):
     epoch, version = (full_version.split(":", 1) if ":" in full_version else ("0", full_version))
     if not epoch.isdigit() or int(epoch) not in config.get("allowed_epochs", [0]):
         raise ValueError("Unregistered package epoch")
-    expected = spec.get("package_version", "{arch_version}-1").format(**variables(tag))
+    expected = spec.get("package_version", "{arch_version}-1").format(**variables(tag, config))
     if fields.get("pkgname") != spec["package"] or fields.get("arch") != spec["architecture"] or version != expected:
         raise ValueError("Package .PKGINFO does not match the registered asset identity")
     return f'{fields["pkgname"]}-{full_version}-{fields["arch"]}.pkg.tar.zst'
@@ -222,6 +225,10 @@ def discover(repository=None, tag=None, batch=5):
         for release in releases(producer, tag):
             release_tag = release["tag_name"]
             if not TAG.fullmatch(release_tag) or release.get("draft"):
+                continue
+            if release_tag in config.get("excluded_releases", {}):
+                if tag:
+                    print(f"Skipped {producer} {release_tag}: {config['excluded_releases'][release_tag]}", flush=True)
                 continue
             needed = requirements(producer, release_tag, config, templates[producer])
             assets = release_assets(producer, release, needed)
@@ -307,7 +314,7 @@ def upload_pacman(file, url, token, checksum):
 def version_key(value):
     # Registry-produced packages use SemVer numeric triples, optional prerelease,
     # integer epoch and pkgrel. Refuse unfamiliar formats instead of guessing.
-    match = re.fullmatch(r"(?:(\d+):)?(\d+)\.(\d+)\.(\d+)([A-Za-z][A-Za-z0-9.]*)?-(\d+)", value)
+    match = re.fullmatch(r"(?:(\d+):)?(\d+)\.(\d+)\.(\d+)(?:_?([A-Za-z][A-Za-z0-9.]*))?-(\d+)", value)
     if not match:
         raise ValueError(f"Unsupported database version for registered package: {value}")
     epoch, major, minor, patch, pre, pkgrel = match.groups()

@@ -52,6 +52,15 @@ characters and inner hyphens are rejected. Templates support `{tag}`, `{version}
 Thus `v0.1.0-rc1` maps to application version `0.1.0-rc1` and Arch version
 `0.1.0rc1`. Pacman `pkgrel` defaults to `1`; an entry can set
 `"package_version": "{arch_version}-2"` when its asset template also uses `-2-`.
+Project `arch_version_overrides` maps exact historical tags to their actual Arch
+version, for both asset names and `.PKGINFO` validation. Tsunagi's
+`v0.1.0-rc.26` through `v0.1.0-rc.38` use `0.1.0_rc.N`; later `rc1` tags
+keep the default spelling. Database verification accepts both spellings.
+Project `excluded_releases` maps reviewed historical tags to a reason for excluding
+them from joint publication. Tsunagi releases predating its Windows installer are
+excluded: scheduled scans skip them quietly, and exact-tag requests print the
+reason. New incomplete releases still report missing assets and remain retryable.
+
 Project `allowed_epochs` defaults to `[0]`; Tsunagi permits `[0, 1]` to preserve
 historical and current packages. Upload filenames retain the actual `.PKGINFO`
 epoch, even when GitHub release asset names omit it.

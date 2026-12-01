@@ -37,6 +37,35 @@
         "package": "tsunagi-gui",
         "architecture": "x86_64"
       }
-    ]
+    ],
+    "arch_version_overrides": {
+      "v0.1.0-rc.26": "0.1.0_rc.26",
+      "v0.1.0-rc.27": "0.1.0_rc.27",
+      "v0.1.0-rc.28": "0.1.0_rc.28",
+      "v0.1.0-rc.29": "0.1.0_rc.29",
+      "v0.1.0-rc.30": "0.1.0_rc.30",
+      "v0.1.0-rc.31": "0.1.0_rc.31",
+      "v0.1.0-rc.32": "0.1.0_rc.32",
+      "v0.1.0-rc.33": "0.1.0_rc.33",
+      "v0.1.0-rc.34": "0.1.0_rc.34",
+      "v0.1.0-rc.35": "0.1.0_rc.35",
+      "v0.1.0-rc.36": "0.1.0_rc.36",
+      "v0.1.0-rc.37": "0.1.0_rc.37",
+      "v0.1.0-rc.38": "0.1.0_rc.38"
+    },
+    "excluded_releases": {
+      "v0.1.0-rc.8": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.10": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.14": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.15": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.16": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.17": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.18": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.19": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.21": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.22": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.23": "Historical release predates the Windows installer required for joint publication",
+      "v0.1.0-rc.24": "Historical release predates the Windows installer required for joint publication"
+    }
   }
 }
