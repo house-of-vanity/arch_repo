@@ -1,5 +1,5 @@
 name: Wait for OpenArtifact publication
-description: Confirm both Arch and WinGet publication from a public immutable receipt
+description: Confirm registered package formats from a public immutable receipt
 inputs:
   repository:
     description: Registered producer owner/repo
@@ -19,10 +19,13 @@ inputs:
   interval:
     description: Poll interval in seconds
     default: '30'
+  format:
+    description: both for combined publication; winget for independently published Arch packages
+    default: both
 runs:
   using: composite
   steps:
-    - name: Wait for both package formats
+    - name: Wait for requested package formats
       shell: bash
       env:
         ACTION_ROOT: ${{ github.action_path }}
@@ -32,6 +35,7 @@ runs:
         SERVER: ${{ inputs.server }}
         WAIT_TIMEOUT: ${{ inputs.timeout }}
         WAIT_INTERVAL: ${{ inputs.interval }}
+        PUBLICATION_FORMAT: ${{ inputs.format }}
       run: |
         python "$ACTION_ROOT/../../../publisher/wait.py" --repository "$PRODUCER" --tag "$RELEASE_TAG" \
-          --release-id "$RELEASE_ID" --server "$SERVER" --timeout "$WAIT_TIMEOUT" --interval "$WAIT_INTERVAL"
+          --release-id "$RELEASE_ID" --server "$SERVER" --timeout "$WAIT_TIMEOUT" --interval "$WAIT_INTERVAL" --format "$PUBLICATION_FORMAT"

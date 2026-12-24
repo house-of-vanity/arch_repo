@@ -70,18 +70,31 @@ def releases(repository, tag=None):
     raise ValueError("Release pagination exceeded 100 pages; refusing a partial scan")
 
 
+def publication_formats(config):
+    """WinGet-only producers publish their other package formats themselves."""
+    return ("winget",) if config.get("winget_only", False) else ("pacman", "winget")
+
+
 def registry():
     projects = json.loads(REGISTRY.read_text(encoding="utf-8"))
     templates = json.loads(catalog.PACKAGES.read_text(encoding="utf-8"))
     for repository, config in projects.items():
         if not REPOSITORY.fullmatch(repository) or repository not in templates:
             raise ValueError(f"Producer must be registered in both registries: {repository}")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", config["pacman_repository"]):
-            raise ValueError("Invalid pacman repository")
-        if config.get("pacman_testing_repository") and not re.fullmatch(r"[A-Za-z0-9_.-]+", config["pacman_testing_repository"]):
-            raise ValueError("Invalid testing pacman repository")
-        if not config["pacman"] or not templates[repository]["Installers"]:
-            raise ValueError("Both pacman and WinGet assets are required")
+        if type(config.get("winget_only", False)) is not bool:
+            raise ValueError("winget_only must be a boolean")
+        if not templates[repository]["Installers"]:
+            raise ValueError("WinGet assets are required")
+        if config.get("winget_only"):
+            if config.get("pacman") or config.get("pacman_repository") or config.get("pacman_testing_repository"):
+                raise ValueError("WinGet-only producers must not declare central pacman uploads")
+        else:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", config.get("pacman_repository", "")):
+                raise ValueError("Invalid pacman repository")
+            if config.get("pacman_testing_repository") and not re.fullmatch(r"[A-Za-z0-9_.-]+", config["pacman_testing_repository"]):
+                raise ValueError("Invalid testing pacman repository")
+            if not config.get("pacman"):
+                raise ValueError("Combined producers require pacman assets")
     return projects, templates
 
 
@@ -89,7 +102,7 @@ def requirements(repository, tag, config, template):
     values = variables(tag, config)
     template = catalog.version_template(template, tag)
     result = {}
-    for item in config["pacman"]:
+    for item in config.get("pacman", []):
         name = item["asset"].format(**values)
         result[name] = {"format": "pacman", **item}
     for installer in template["Installers"]:
@@ -131,7 +144,7 @@ def release_assets(repository, release, needed):
     return {name: assets[name] for name in needed}
 
 
-def receipt_valid(receipt, repository, tag, expected=None):
+def receipt_valid(receipt, repository, tag, expected=None, required_formats=("pacman", "winget")):
     if not isinstance(receipt, dict) or receipt.get("schema") != 1:
         return False
     if receipt.get("repository") != repository or receipt.get("tag") != tag:
@@ -141,10 +154,16 @@ def receipt_valid(receipt, repository, tag, expected=None):
         return False
     if not isinstance(receipt.get("release_id"), int) or receipt["release_id"] <= 0:
         return False
-    if any(not isinstance(formats.get(name), dict) or formats[name].get("status") != "verified"
-           for name in ("pacman", "winget")):
+    # A transitioned producer may have immutable combined receipts for its
+    # historical releases. Accept those, but never invent pacman verification
+    # on a new WinGet-only receipt (or let it satisfy a legacy combined wait).
+    if "winget" not in required_formats or not set(required_formats) <= {"winget", "pacman"}:
         return False
-    if not isinstance(formats["pacman"].get("files"), list) or not formats["pacman"]["files"]:
+    if not set(required_formats) <= formats.keys() or not formats.keys() <= {"winget", "pacman"}:
+        return False
+    if any(not isinstance(value, dict) or value.get("status") != "verified" for value in formats.values()):
+        return False
+    if "pacman" in formats and (not isinstance(formats["pacman"].get("files"), list) or not formats["pacman"]["files"]):
         return False
     if not formats["winget"].get("package") or formats["winget"].get("version") != tag[1:]:
         return False
@@ -157,6 +176,8 @@ def receipt_valid(receipt, repository, tag, expected=None):
     if expected is not None:
         if receipt.get("release_id") != expected["id"]:
             raise ValueError("Published GitHub release was replaced")
+        if expected.get("package") and formats["winget"]["package"] != expected["package"]:
+            raise ValueError("Receipt WinGet package identity changed")
         for name, asset in expected["assets"].items():
             recorded = receipt["assets"].get(name, {})
             if recorded.get("size") != asset["size"] or (
@@ -239,7 +260,10 @@ def discover(repository=None, tag=None, batch=5):
                 receipt = read_json(catalog.BASE + quote(path))
                 if hashlib.sha256((json.dumps(receipt, sort_keys=True) + "\n").encode()).hexdigest() != existing[path]:
                     raise ValueError("Receipt inventory checksum mismatch")
-                if not receipt_valid(receipt, producer, release_tag, {"id": release["id"], "assets": assets}):
+                if not receipt_valid(receipt, producer, release_tag,
+                                     {"id": release["id"], "assets": assets,
+                                      "package": templates[producer]["PackageIdentifier"]},
+                                     publication_formats(config)):
                     raise ValueError("Invalid completion receipt")
                 continue
             pending.append((release.get("published_at") or "", producer, release_tag, release, needed, assets))
@@ -279,7 +303,10 @@ def prepare(work, repository=None, tag=None, batch=5):
                 pacman.append({"file": str(target.resolve()), "name": upload_name, "architecture": needed[name]["architecture"], "sha256": checksum})
         catalog.prepare(work, producer, release_tag, verified_installers=local, restore=not selected)
         selected.append({"repository": producer, "tag": release_tag, "release_id": release["id"],
-                         "assets": records, "pacman_repository": config.get("pacman_testing_repository", config["pacman_repository"]) if "-" in release_tag else config["pacman_repository"], "pacman": pacman,
+                         "assets": records, "pacman_repository": (
+                             config.get("pacman_testing_repository", config["pacman_repository"])
+                             if "-" in release_tag else config["pacman_repository"]
+                         ) if pacman else None, "pacman": pacman,
                          "package": templates[producer]["PackageIdentifier"], "version": release_tag[1:]})
     (work / "plan.json").write_text(json.dumps(selected, indent=2) + "\n", encoding="utf-8")
     output_pending(len(selected))
@@ -405,20 +432,26 @@ def finish(work):
             if not installer["InstallerUrl"].startswith(catalog.BASE + "installers/"):
                 raise ValueError("Installer not mirrored in the central repository")
             verify_remote(installer["InstallerUrl"], installer["InstallerSha256"].lower(), token)
-        for package in item["pacman"]:
-            url = f'{catalog.SERVER}/repos/{item["pacman_repository"]}/os/{package["architecture"]}/{quote(package["name"], safe="")}'
-            upload_pacman(Path(package["file"]), url, token, package["sha256"])
-        verify_database(item, token)
+        formats = {"winget": {"status": "verified", "package": item["package"], "version": item["version"]}}
+        if item["pacman"]:
+            for package in item["pacman"]:
+                url = f'{catalog.SERVER}/repos/{item["pacman_repository"]}/os/{package["architecture"]}/{quote(package["name"], safe="")}'
+                upload_pacman(Path(package["file"]), url, token, package["sha256"])
+            verify_database(item, token)
+            formats["pacman"] = {"status": "verified", "repository": item["pacman_repository"],
+                                 "files": [p["name"] for p in item["pacman"]]}
         receipt = {"schema": 1, "repository": item["repository"], "tag": item["tag"], "release_id": item["release_id"],
                    "completed_at": datetime.now(timezone.utc).isoformat(), "assets": item["assets"],
-                   "formats": {"pacman": {"status": "verified", "repository": item["pacman_repository"],
-                                          "files": [p["name"] for p in item["pacman"]]},
-                               "winget": {"status": "verified", "package": item["package"], "version": item["version"]}}}
+                   "formats": formats}
         name = receipt_path(item["repository"], item["tag"])
         # Existing receipts are immutable. Never replace a previous completion.
         if name in inventory:
             existing = read_json(catalog.BASE + quote(name))
-            if not receipt_valid(existing, item["repository"], item["tag"]):
+            expected = {"id": item["release_id"], "package": item["package"],
+                        "assets": {asset: {"size": record["size"], "digest": "sha256:" + record["sha256"]}
+                                   for asset, record in item["assets"].items()}}
+            if (hashlib.sha256((json.dumps(existing, sort_keys=True) + "\n").encode()).hexdigest() != inventory[name]
+                    or not receipt_valid(existing, item["repository"], item["tag"], expected, tuple(formats))):
                 raise ValueError("Conflicting existing receipt")
             continue
         data = (json.dumps(receipt, sort_keys=True) + "\n").encode()

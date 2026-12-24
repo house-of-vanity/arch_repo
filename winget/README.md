@@ -31,10 +31,13 @@ winget upgrade --source hexor --id Hexor.Tsunagi --exact
 ## Publish from another CI
 
 The [central OpenArtifact publisher](../publisher/README.md) polls registered GitHub
-Releases and publishes Arch packages and WinGet installers together. Register the
-project in `publisher/projects.json` and `winget/packages.json`, with matching
-OpenArtifact RBAC. Producers need no publishing token or certificate. An optional
-pinned completion-check action verifies the public receipt for both formats.
+Releases and publishes WinGet installers. Combined producers can also register
+Arch assets; producers with direct Arch publication such as dk2b opt into
+`winget_only: true`, so the catalog never waits for Arch. Register the project in
+`publisher/projects.json` and `winget/packages.json`. Producers need no catalog
+publishing token or certificate. An optional pinned completion-check action
+verifies the public receipt for the registered formats (`format: winget` for
+WinGet-only projects; default `both` for combined producers).
 
 The existing `new_package` repository dispatch and exact manual `repository`/`tag`
 workflow inputs remain compatible. Dispatch is optional: scheduled polling recovers

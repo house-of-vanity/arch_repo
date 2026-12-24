@@ -69,7 +69,23 @@ class Fixtures(unittest.TestCase):
                             "winget": {"status": "verified", "package": "Hexor.Dk2b", "version": release["tag_name"][1:]}}}
 
 
-class PublisherTests(Fixtures):
+class LegacyFixtures(Fixtures):
+    """The historical combined dk2b registry entry remains a test fixture;
+    production dk2b no longer requires or publishes Arch packages."""
+    def setUp(self):
+        super().setUp()
+        self.projects[self.repository] = {
+            "pacman_repository": "hexor-pacman",
+            "pacman_testing_repository": "hexor-pacman-rc",
+            "pacman": [{"asset": "dk2b-{arch_version}-1-x86_64.pkg.tar.zst",
+                        "package": "dk2b", "architecture": "x86_64"}],
+        }
+        registry = patch.object(publish, "registry", return_value=(self.projects, self.templates))
+        registry.start()
+        self.addCleanup(registry.stop)
+
+
+class PublisherTests(LegacyFixtures):
     def test_installer_transition_preserves_published_portable_release(self):
         template = self.templates[self.repository]
         old = publish.catalog.version_template(template, "v0.1.0-rc1")
@@ -309,7 +325,107 @@ class PublisherTests(Fixtures):
         self.assertLess(publish.version_key("99.0.0-1"), publish.version_key("1:1.0.0-1"))
 
 
-class WaitTests(Fixtures):
+class WingetOnlyTests(Fixtures):
+    """Real registry mode plus the current release's split-package shape."""
+
+    def test_rc3_discovery_and_prepare_require_only_the_installer(self):
+        tag = "v0.1.1-rc3"
+        release = self.release(tag, release_id=3)
+        installer = "dk2b-setup-0.1.1-rc3-x86_64.exe"
+        self.assertEqual(publish.publication_formats(self.projects[self.repository]), ("winget",))
+        self.assertEqual(set(publish.requirements(self.repository, tag,
+                             self.projects[self.repository], self.templates[self.repository])), {installer})
+        for package in ("dk2b-buddy", "dk2b-dota2", "dk2b-ravenswatch"):
+            name = package + "-0.1.1rc3-1-x86_64.pkg.tar.zst"
+            release["assets"].append({
+                "name": name, "state": "uploaded", "size": 1,
+                "browser_download_url": f"https://github.com/{self.repository}/releases/download/{tag}/{name}",
+            })
+        with self.mocks([release]), patch.object(publish, "read_pkginfo") as pkginfo:
+            self.assertEqual(len(publish.discover(self.repository, tag)), 1)
+            plan = publish.prepare(self.work, self.repository, tag)
+            pkginfo.assert_not_called()
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(set(plan[0]["assets"]), {installer})
+        self.assertEqual(plan[0]["pacman"], [])
+        self.assertIsNone(plan[0]["pacman_repository"])
+        manifest = json.loads((self.work / "manifests" / "Hexor.Dk2b_0.1.1-rc3.yaml").read_bytes())
+        self.assertEqual(manifest["Installers"][0]["InstallerSha256"],
+                         release["assets"][0]["digest"][7:].upper())
+        self.assertTrue(manifest["Installers"][0]["InstallerUrl"].endswith(installer))
+
+    def test_legacy_receipt_remains_immutable_after_producer_transition(self):
+        release = self.release("v0.1.0", release_id=2)
+        receipt = self.receipt(release)
+        receipt["assets"]["dk2b-0.1.0-1-x86_64.pkg.tar.zst"] = {"size": 1, "sha256": "a" * 64}
+        name = publish.receipt_path(self.repository, release["tag_name"])
+        checksum = hashlib.sha256((json.dumps(receipt, sort_keys=True) + "\n").encode()).hexdigest()
+        with self.mocks([release], {name: checksum}), patch.object(publish, "read_json", return_value=receipt):
+            self.assertEqual(publish.discover(self.repository, release["tag_name"]), [])
+
+    def test_finish_verifies_signed_indexes_and_only_winget_then_receipt(self):
+        release = self.release("v0.1.1-rc3", release_id=3)
+        with self.mocks([release]):
+            publish.prepare(self.work, self.repository, release["tag_name"])
+        (self.work / "cache").mkdir()
+        inventory = {}
+        for index in publish.catalog.INDEXES:
+            (self.work / "cache" / index).write_bytes(b"signed")
+            inventory[index] = publish.catalog.digest(self.work / "cache" / index)
+        with patch.object(publish.catalog, "write_token", return_value="token"), \
+             patch.object(publish.catalog, "inventory", return_value=inventory), \
+             patch.object(publish, "verify_remote") as verify, \
+             patch.object(publish, "verify_database") as database, \
+             patch.object(publish, "upload_pacman") as pacman, \
+             patch.object(publish, "urlopen", return_value=BytesIO(b"")) as upload:
+            publish.finish(self.work)
+        database.assert_not_called()
+        pacman.assert_not_called()
+        upload.assert_called_once()
+        request = upload.call_args.args[0]
+        self.assertTrue(request.full_url.endswith(publish.receipt_path(self.repository, release["tag_name"])))
+        receipt = json.loads(request.data)
+        self.assertEqual(set(receipt["formats"]), {"winget"})
+        self.assertTrue(publish.receipt_valid(receipt, self.repository, release["tag_name"],
+                                              required_formats=("winget",)))
+        self.assertFalse(publish.receipt_valid(receipt, self.repository, release["tag_name"]))
+        self.assertTrue(publish.receipt_valid(receipt, self.repository, release["tag_name"],
+                                              {"id": release["id"], "assets": {a["name"]: a for a in release["assets"]},
+                                               "package": "Hexor.Dk2b"}, ("winget",)))
+        self.assertEqual(verify.call_args.args[0], request.full_url)
+        self.assertTrue(any("source2.msix" in call.args[0] for call in verify.call_args_list))
+        self.assertEqual(wait.wait(self.repository, release["tag_name"], fetch=lambda url: receipt,
+                                   required_formats=("winget",), release_id=3), receipt)
+        with self.assertRaises(TimeoutError), patch("builtins.print"):
+            wait.wait(self.repository, release["tag_name"], fetch=lambda url: receipt,
+                      timeout=1, clock=iter((0, 1)).__next__)
+        checksum = hashlib.sha256((json.dumps(receipt, sort_keys=True) + "\n").encode()).hexdigest()
+        with self.mocks([release], {publish.receipt_path(self.repository, release["tag_name"]): checksum}), \
+             patch.object(publish, "read_json", return_value=receipt):
+            self.assertEqual(publish.discover(self.repository, release["tag_name"]), [])
+
+    def test_mixed_batch_keeps_legacy_combined_publication(self):
+        tsunagi = "house-of-vanity/tsunagi"
+        releases = {self.repository: [self.release("v0.1.1-rc3", release_id=1)],
+                    tsunagi: [self.release("v1.0.3", release_id=2, repository=tsunagi, epoch=1)]}
+        with self.mocks([]), patch.object(publish, "releases", side_effect=lambda repo, tag=None: releases[repo]):
+            plan = publish.prepare(self.work)
+        self.assertEqual([len(x["pacman"]) for x in plan], [0, 4])
+        self.assertTrue((self.work / "manifests" / "Hexor.Tsunagi_1.0.3.yaml").exists())
+        self.assertTrue((self.work / "manifests" / "Hexor.Dk2b_0.1.1-rc3.yaml").exists())
+
+    def test_registry_rejects_ambiguous_or_malformed_modes(self):
+        for config in ({"winget_only": "yes"},
+                       {"winget_only": True, "pacman": [{"asset": "ignored"}]},
+                       {"winget_only": False}, {"winget_only": True, "pacman_repository": "hexor-pacman"}):
+            with self.subTest(config=config):
+                registry = self.root / "projects.json"
+                registry.write_text(json.dumps({self.repository: config}))
+                with patch.object(publish, "REGISTRY", registry), self.assertRaises(ValueError):
+                    publish.registry()
+
+
+class WaitTests(LegacyFixtures):
     def test_wait_retries_wrong_repository_release_id_and_incomplete_receipt(self):
         receipt = self.receipt(self.release())
         wrong = {**receipt, "repository": "someone/else"}

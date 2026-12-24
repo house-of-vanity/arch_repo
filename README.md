@@ -1,11 +1,13 @@
 # Arch Linux repository and OpenArtifact publisher
 
 The [central publisher](publisher/README.md) imports registered projects' GitHub
-Releases into OpenArtifact for **Arch Linux and WinGet**. Producers publish release
+Releases into OpenArtifact for **Arch Linux and/or WinGet**. Producers publish release
 assets and need no OpenArtifact secret or cross-repository PAT. Scheduled polling
 recovers missed notifications; an optional pinned completion-check action keeps a
-producer workflow pending until both formats have been verified. Register projects
-in `publisher/projects.json` and `winget/packages.json`, plus matching server RBAC.
+producer workflow pending until its registered formats have been verified.
+WinGet-only projects (including dk2b) publish independently of Arch packages.
+Register projects in `publisher/projects.json` and `winget/packages.json`;
+combined producers also need matching pacman server RBAC.
 
 The instructions below describe the existing **legacy Arch Pages repository**.
 Its Tsunagi updater remains unchanged; the centralized publisher writes to

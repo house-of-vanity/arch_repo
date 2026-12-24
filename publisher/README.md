@@ -1,12 +1,12 @@
 # Central OpenArtifact publisher
 
 Projects publish immutable GitHub Releases. This repository imports their Arch
-and Windows packages into OpenArtifact without a producer PAT, webhook secret,
+and/or Windows packages into OpenArtifact without a producer PAT, webhook secret,
 OpenArtifact token or signing certificate. The publisher reuses `winget/catalog.py`
 and the existing Microsoft index build/sign tools.
 
 `.github/workflows/publish-winget.yml` is the single serialized writer for both
-formats. It polls every five minutes, accepts an exact `repository` + `tag` through
+formats, including WinGet-only projects. It polls every five minutes, accepts an exact `repository` + `tag` through
 `workflow_dispatch`, and retains the older `repository_dispatch: new_package`
 contract. Missed dispatches are recovered by polling all pages of all registered
 projects' releases. GitHub scheduling is best effort; five minutes is not a
@@ -20,17 +20,34 @@ migration because existing package bytes are compared after HTTP 409.
 ## Register a project
 
 Register WinGet metadata and GitHub installer URL templates in
-`winget/packages.json`, then declare the required Arch assets in
-`publisher/projects.json`:
+`winget/packages.json`. In `publisher/projects.json`, opt into WinGet-only
+publication when the producer manages its own Arch packages:
 
 ```json
 {
   "house-of-vanity/dk2b": {
+    "winget_only": true
+  }
+}
+```
+
+The catalog then requires only the registered Windows installer. It does not
+download, upload or wait for Arch assets. dk2b's split Arch packages publish
+independently through its own OIDC release jobs. Already published combined
+receipts and all prior WinGet manifests remain immutable; a future poll or
+exact manual dispatch can backfill any previously missing WinGet version.
+
+Legacy combined producers (the default) continue declaring their required
+Arch assets, for example:
+
+```json
+{
+  "owner/project": {
     "pacman_repository": "hexor-pacman",
     "pacman": [
       {
-        "asset": "dk2b-{arch_version}-1-x86_64.pkg.tar.zst",
-        "package": "dk2b",
+        "asset": "project-{arch_version}-1-x86_64.pkg.tar.zst",
+        "package": "project",
         "architecture": "x86_64"
       }
     ]
@@ -38,12 +55,10 @@ Register WinGet metadata and GitHub installer URL templates in
 }
 ```
 
-Both formats are required by this contract. There are no project-name conditions
-in workflow code: registration is data only. OpenArtifact's service-account RBAC
-must also authorize the new package name and architecture. Homelab intentionally
-limits the publishing identity to the registered package names, rather than
-granting arbitrary package writes. Adding a project therefore requires a matching
-declarative permission update, without new credentials or publisher logic.
+There are no project-name conditions in workflow code. Combined producers
+require matching server RBAC for their Arch package name and architecture.
+WinGet-only producers need no additional pacman permission or credentials;
+the central signing identity still publishes the shared signed catalog.
 
 Tags are `vMAJOR.MINOR.PATCH` with an optional letter-led prerelease suffix such
 as `-rc1`, `-rc.33`, or `-beta2`. Numeric-only suffixes, build metadata, path
@@ -99,7 +114,7 @@ is also downloaded and checked. This handles older releases already superseded b
 a newer database entry. Requested historical package files are checked by their
 own URL as well.
 
-Only after both formats pass verification is a completion receipt written to:
+Only after the registered formats pass verification is a completion receipt written to:
 
 ```text
 https://repo.hexor.cy/repos/raw/hexor-winget/release-receipts/OWNER/REPO/TAG.json
@@ -107,7 +122,10 @@ https://repo.hexor.cy/repos/raw/hexor-winget/release-receipts/OWNER/REPO/TAG.jso
 
 The schema is version `1`, with `repository`, `tag`, GitHub `release_id`,
 `completed_at`, per-asset `sha256`/`size`/`github_digest`, and
-`formats.pacman.status` + `formats.winget.status` both set to `verified`.
+`formats.winget.status` set to `verified`, plus `formats.pacman.status`
+set to `verified` for combined publication only. WinGet-only receipts omit
+`formats.pacman`; immutable historical combined receipts are accepted during
+migration without having to reproduce the Arch assets.
 Receipts are immutable and checked against the raw inventory checksum and current
 release identity. Deleting/recreating a release or changing a known digest fails
 instead of silently accepting a different version. Partial publication writes no
@@ -144,6 +162,21 @@ statuses, asset hash structure, producer, tag and release ID. Wrong, malformed,
 missing or transiently unavailable receipts are retried; timeout fails the producer
 workflow. No custom secret or OIDC permission is required in the producer.
 
+For a WinGet-only producer, add `format: winget` to the action inputs to wait
+only for the catalog. Its separate Arch publishing job verifies its own output.
+The action's default remains `format: both` for legacy combined producers.
+
+To immediately backfill the already released dk2b RC3 after merging this change
+to the publisher's main branch, run the workflow with explicit inputs:
+
+```sh
+gh workflow run publish-winget.yml -R house-of-vanity/arch_repo -f repository=house-of-vanity/dk2b -f tag=v0.1.1-rc3
+```
+
+Or select **Run workflow** in [GitHub Actions](https://github.com/house-of-vanity/arch_repo/actions/workflows/publish-winget.yml)
+and enter the same repository and tag. Scheduled polling also discovers this
+release without another producer build.
+
 ## Central credentials and identity
 
 Only `arch_repo` keeps `WINGET_PFX_BASE64` and `WINGET_PFX_PASSWORD`. Its established
@@ -155,8 +188,9 @@ Tokens are acquired after signing, just before writes, and masked. The final
 receipt stage refreshes the short-lived token after native WinGet verification.
 
 PR checks have no OIDC permission, repository signing secrets or publish step.
-They run offline Python fixtures, generate a genuine Zstandard Arch fixture and
-local Windows EXE fixture, build both actual Microsoft WinGet indexes, sign with
+They run offline Python fixtures, generate a genuine Zstandard Arch fixture for
+a combined producer and local Windows EXE fixtures for both modes, build both
+actual Microsoft WinGet indexes, sign with
 a disposable certificate and verify the source with the Windows client. The
 existing SHA-256 pin on the Microsoft index-generation tool remains enforced.
 

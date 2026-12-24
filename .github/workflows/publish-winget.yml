@@ -113,6 +113,6 @@ jobs:
       - name: Verify every selected package with WinGet
         if: steps.plan.outputs.pending == 'true'
         run: ./publisher/verify.ps1 "$env:RUNNER_TEMP/winget"
-      - name: Publish and verify pacman packages, then write completion receipts
+      - name: Publish registered pacman packages if needed, then write completion receipts
         if: steps.plan.outputs.pending == 'true'
         run: python publisher/publish.py finish "$env:RUNNER_TEMP/winget"
