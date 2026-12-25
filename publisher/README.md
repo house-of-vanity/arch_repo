@@ -8,7 +8,9 @@ and the existing Microsoft index build/sign tools.
 `.github/workflows/publish-winget.yml` is the single serialized writer for both
 formats, including WinGet-only projects. It polls every five minutes, accepts an exact `repository` + `tag` through
 `workflow_dispatch`, and retains the older `repository_dispatch: new_package`
-contract. Missed dispatches are recovered by polling all pages of all registered
+contract. WinGet-only producers can dispatch "new_winget_package" with
+exact repository and tag; that event does not start the legacy Arch Pages
+workflow. Missed dispatches are recovered by polling all pages of all registered
 projects' releases. GitHub scheduling is best effort; five minutes is not a
 publication deadline. Manual dispatch is available when scheduling is delayed.
 
