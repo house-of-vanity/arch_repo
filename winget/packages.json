@@ -49,5 +49,23 @@
       }
     },
     "Scope": "user"
+  },
+  "house-of-vanity/ChemLab": {
+    "PackageIdentifier": "Hexor.ChemLab",
+    "PackageName": "ChemLab",
+    "Publisher": "Hexor",
+    "PackageLocale": "en-US",
+    "License": "License not specified",
+    "ShortDescription": "Interactive educational chemistry and physics sandbox.",
+    "PackageUrl": "https://github.com/house-of-vanity/ChemLab",
+    "InstallerType": "inno",
+    "Scope": "user",
+    "Installers": [
+      {
+        "Architecture": "x64",
+        "ProductCode": "{AA3A7758-B7EA-468C-BCBB-2BFCB05D7D57}_is1",
+        "InstallerUrl": "https://github.com/house-of-vanity/ChemLab/releases/download/{tag}/chemlab-setup-{version}-x86_64.exe"
+      }
+    ]
   }
 }

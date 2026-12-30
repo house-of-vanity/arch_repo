@@ -59,5 +59,8 @@
       "v0.1.0-rc.23": "Historical release predates the Windows installer required for joint publication",
       "v0.1.0-rc.24": "Historical release predates the Windows installer required for joint publication"
     }
+  },
+  "house-of-vanity/ChemLab": {
+    "winget_only": true
   }
 }

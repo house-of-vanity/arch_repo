@@ -408,7 +408,7 @@ class WingetOnlyTests(Fixtures):
         tsunagi = "house-of-vanity/tsunagi"
         releases = {self.repository: [self.release("v0.1.1-rc3", release_id=1)],
                     tsunagi: [self.release("v1.0.3", release_id=2, repository=tsunagi, epoch=1)]}
-        with self.mocks([]), patch.object(publish, "releases", side_effect=lambda repo, tag=None: releases[repo]):
+        with self.mocks([]), patch.object(publish, "releases", side_effect=lambda repo, tag=None: releases.get(repo, [])):
             plan = publish.prepare(self.work)
         self.assertEqual([len(x["pacman"]) for x in plan], [0, 4])
         self.assertTrue((self.work / "manifests" / "Hexor.Tsunagi_1.0.3.yaml").exists())
@@ -455,3 +455,4 @@ class WaitTests(LegacyFixtures):
 
 if __name__ == "__main__":
     unittest.main()
+
